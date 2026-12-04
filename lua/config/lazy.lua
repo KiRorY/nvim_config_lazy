@@ -7,6 +7,7 @@ if not (vim.uv or vim.loop).fs_stat(lazypath) then
     lazypath })
 end
 vim.opt.rtp:prepend(vim.env.LAZY or lazypath)
+vim.g.avante_enabled = false -- Set to true to restore Avante and its Blink source.
 require("lazy").setup({
     spec = {
         -- add LazyVim and import its plugins

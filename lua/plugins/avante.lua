@@ -1,25 +1,47 @@
 return {
     "yetone/avante.nvim",
-    -- if you want to build from source then do `make BUILD_FROM_SOURCE=true`
-    -- ⚠️ must add this setting! ! !
-    build = vim.fn.has("win32") ~= 0 and "powershell -ExecutionPolicy Bypass -File Build.ps1 -BuildFromSource false"
-        or "make",
+    cond = function() return vim.g.avante_enabled == true end,
+    -- The Rust workspace needs longer than Lazy's default 120s process timeout.
+    -- Build this checkout directly; released macOS libraries may contain Nix paths.
+    build = function(plugin)
+        local command = vim.fn.has("win32") ~= 0 and {
+            "powershell",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            plugin.dir .. "/Build.ps1",
+            "-BuildFromSource",
+            "true",
+        } or { "make" }
+        local result = vim.system(command, { cwd = plugin.dir, text = true }):wait(30 * 60 * 1000)
+        if result.code ~= 0 then
+            error("Avante native build failed:\n" .. (result.stderr or result.stdout or "Unknown error"))
+        end
+    end,
     event = "VeryLazy",
     version = false, -- Never set this value to "*"! Never!
     ---@module 'avante'
     ---@type avante.Config
     opts = {
-        provider = "cursor",
+        provider = "openai",
+        providers = {
+            openai = { auth_type = "subscription" },
+        },
         mode = "agentic", -- Enables automatic tool usage like Cursor
         -- Cursor-like: auto-approve reads; confirm file edits and shell commands
         -- Docs: https://github.com/yetone/avante.nvim#behaviour
         behaviour = {
+            auto_suggestions = false, -- Copilot owns inline completions.
             auto_approve_tool_permissions = { "read", "search", "think", "fetch" },
             confirmation_ui_style = "inline_buttons",
             auto_apply_diff_after_generation = false,
             acp_follow_agent_locations = true,
         },
         acp_providers = {
+            antigravity = {
+                command = "/opt/homebrew/bin/agy",
+                args = { "acp" },
+            },
             cursor = {
                 command = os.getenv("HOME") .. "/.local/bin/agent", -- Path to your cursor/acp agent binary
                 args = { "acp" },
@@ -56,7 +78,7 @@ return {
             end
 
             avante.open_sidebar({})
-            Utils.info("Starting Cursor ACP session, model list will open when ready")
+            Utils.info("Starting ACP session, model list will open when ready")
 
             local attempts = 0
             local timer = vim.uv.new_timer()
@@ -96,7 +118,20 @@ return {
             )
         end
 
-        -- cursor is ACP-only; the default LLM selector errors with Failed to find provider
+        local function select_acp_thinking_level()
+            if not require("avante.api").is_acp_provider() then
+                vim.notify("The current Avante provider is not an ACP agent", vim.log.levels.WARN)
+                return
+            end
+            acp_selector.open("thought_level", "ACP Thinking Level")
+        end
+
+        vim.api.nvim_create_user_command("AvanteThinkingLevel", select_acp_thinking_level, {
+            desc = "Show or change the current ACP thinking level",
+        })
+        vim.keymap.set("n", "<leader>aT", select_acp_thinking_level, { desc = "Avante: ACP thinking level" })
+
+        -- ACP agents use a separate model selector from direct LLM providers.
         local selector = require("avante.model_selector")
         local orig_open = selector.open
         selector.open = function(all, timeout)
@@ -182,6 +217,7 @@ return {
     dependencies = {
         "nvim-lua/plenary.nvim",
         "MunifTanjim/nui.nvim",
+        { "ColinKennedy/mega.cmdparse", dependencies = { "ColinKennedy/mega.logging" } },
         --- The below dependencies are optional,
         "nvim-mini/mini.pick", -- for file_selector provider mini.pick
         "nvim-telescope/telescope.nvim", -- for file_selector provider telescope
@@ -190,7 +226,6 @@ return {
         "stevearc/dressing.nvim", -- for input provider dressing
         "folke/snacks.nvim", -- for input provider snacks
         "nvim-tree/nvim-web-devicons", -- or echasnovski/mini.icons
-        "zbirenbaum/copilot.lua", -- for providers='copilot'
         {
             -- support for image pasting
             "HakonHarnes/img-clip.nvim",

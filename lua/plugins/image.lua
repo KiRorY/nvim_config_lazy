@@ -5,5 +5,9 @@ return {
         opts = {
             processor = "magick_cli",
         },
+        config = function(_, opts)
+            require("config.image_svg").setup()
+            require("image").setup(opts)
+        end,
     },
 }
